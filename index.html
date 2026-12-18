@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Portal de colaboradores · PRUEBA</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f7f7f5; --fg:#1d1d1b; --mut:#6b6b66; --card:#fff; --line:#dcdcd6; --acc:#1f6f4a; --warn:#9a5b00; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#f0f0ec; --mut:#a3a39c; --card:#1f1f1d; --line:#35352f; --acc:#5cc795; --warn:#e0a24a; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  main { max-width:420px; margin:0 auto; padding:48px 20px 64px; display:grid; gap:16px; }
+  .brand { font-size:13px; font-weight:600; letter-spacing:.08em; color:var(--mut); }
+  h1 { font-size:22px; margin:0; }
+  p { margin:0; }
+  .mut { color:var(--mut); }
+  .small { font-size:13px; }
+  .test { border:1px solid var(--warn); color:var(--warn); border-radius:10px; padding:10px 12px; font-size:14px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; }
+  .card b.big { font-size:24px; display:block; margin:2px 0; }
+  ul { list-style:none; margin:0; padding:0; display:grid; gap:8px; }
+  li { display:flex; justify-content:space-between; gap:12px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:12px 14px; font-size:15px; }
+  li small { display:block; color:var(--mut); font-size:13px; }
+  button { font:inherit; border:0; border-radius:10px; padding:12px 16px; cursor:pointer; }
+  .main { background:var(--acc); color:#fff; width:100%; font-weight:600; }
+  .link { background:none; color:var(--mut); width:100%; font-size:14px; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main id="app" aria-live="polite">
+  <p class="brand">KONSOR</p>
+  <p id="loading" class="mut">Abriendo…</p>
+
+  <section id="off" hidden>
+    <h1>Este enlace no está activo</h1>
+    <p class="mut" style="margin-top:8px">Ya se ha usado, ha caducado o se ha quitado. Pídele uno nuevo a tu contacto en KONSOR.</p>
+  </section>
+
+  <section id="none" hidden>
+    <h1>Abre tu enlace personal</h1>
+    <p class="mut" style="margin-top:8px">Esta página solo se abre con el enlace que te ha mandado tu contacto en KONSOR.</p>
+  </section>
+
+  <section id="closed" hidden>
+    <h1>Has cerrado la sesión</h1>
+    <p class="mut" style="margin-top:8px">Para volver a entrar, pídele un enlace nuevo a tu contacto en KONSOR.</p>
+  </section>
+
+  <section id="net" hidden>
+    <p>No se ha podido abrir. Revisa la conexión.</p>
+    <button id="retry" class="main" style="margin-top:12px" type="button">Volver a intentar</button>
+  </section>
+
+  <section id="view" hidden style="display:grid;gap:14px">
+    <h1 id="hello"></h1>
+    <p class="test">Esto es una prueba. Los datos son inventados.</p>
+    <div style="display:grid;gap:8px">
+      <div class="card"><p class="mut small">En marcha</p><b class="big" id="en"></b><p class="mut small">Todavía no cuentan: falta la obra terminada y confirmada.</p></div>
+      <div class="card"><p class="mut small">Ganado, pendiente de cobro</p><b class="big" id="ga"></b><p class="mut small" id="gan"></p></div>
+      <div class="card"><p class="mut small">Pagado</p><b class="big" id="pa"></b><p class="mut small" id="pan"></p></div>
+    </div>
+    <div class="card small" id="extras"></div>
+    <ul id="items"></ul>
+    <button id="leave" class="link" type="button">Cerrar sesión</button>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var API = "https://oadcchsjmlfchlojczbk.supabase.co/functions/v1/portal-prueba";
+  var KEY = "konsor.portal.prueba.sesion";
+  var LABEL = { en_marcha: "En marcha", ganado: "Ganado · pendiente de cobro", pagado: "Pagado", no_salio: "No ha salido" };
+  var $ = function (id) { return document.getElementById(id); };
+  var euros = function (n) { return new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(n || 0); };
+  var SECTIONS = ["loading", "off", "none", "closed", "net", "view"];
+  function show(name) { SECTIONS.forEach(function (s) { $(s).hidden = s !== name; }); }
+  function getSession() { try { return localStorage.getItem(KEY) || ""; } catch (e) { return ""; } }
+  function setSession(v) { try { if (v) localStorage.setItem(KEY, v); else localStorage.removeItem(KEY); } catch (e) {} }
+  function call(body) {
+    return fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" })
+      .then(function (r) { if (!r.ok && r.status >= 500) throw new Error("net"); return r.json(); });
+  }
+  // El código del enlace va tras el «#»: no se manda a ningún servidor al abrir la página ni lo ven las vistas previas de los chats.
+  function readToken() {
+    var t = location.hash.slice(1);
+    return /^[0-9a-f]{64}$/.test(t) ? t : "";
+  }
+  function clearHash() { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} }
+
+  function render(d) {
+    $("hello").textContent = d.name ? "Hola, " + d.name : "Tus recomendaciones";
+    var s = d.summary || { en_marcha: { n: 0 }, ganado: { n: 0, amount: 0 }, pagado: { n: 0, amount: 0 } };
+    $("en").textContent = String(s.en_marcha.n);
+    $("ga").textContent = euros(s.ganado.amount);
+    $("gan").textContent = s.ganado.n + (s.ganado.n === 1 ? " obra terminada y confirmada" : " obras terminadas y confirmadas");
+    $("pa").textContent = euros(s.pagado.amount);
+    $("pan").textContent = s.pagado.n + (s.pagado.n === 1 ? " obra" : " obras");
+    var ex = d.extras, box = $("extras");
+    box.textContent = "";
+    if (ex) {
+      var h = document.createElement("p");
+      h.style.fontWeight = "600";
+      h.textContent = "Camino a los extras: " + ex.obras + (ex.obras === 1 ? " obra" : " obras");
+      box.appendChild(h);
+      ex.steps.forEach(function (st) {
+        var p = document.createElement("p");
+        p.className = "mut";
+        p.textContent = (st.reached ? "✓ " : "· ") + st.amount + " € al llegar a " + st.at + " obras" + (st.reached ? "" : " (te faltan " + (st.at - ex.obras) + ")");
+        box.appendChild(p);
+      });
+      var n = document.createElement("p");
+      n.className = "mut small";
+      n.style.marginTop = "6px";
+      n.textContent = "Los extras todavía no están en las condiciones y no se suman a tu saldo.";
+      box.appendChild(n);
+    }
+    var ul = $("items");
+    ul.textContent = "";
+    (d.items || []).forEach(function (x) {
+      var li = document.createElement("li");
+      var left = document.createElement("span");
+      var b = document.createElement("b");
+      b.textContent = x.town || "Vivienda recomendada";
+      var sm = document.createElement("small");
+      sm.textContent = LABEL[x.state] || "";
+      left.appendChild(b); left.appendChild(sm);
+      li.appendChild(left);
+      if (x.amount) { var r = document.createElement("span"); r.textContent = euros(x.amount); li.appendChild(r); }
+      ul.appendChild(li);
+    });
+    if (!(d.items || []).length) { var e = document.createElement("li"); e.textContent = "Todavía no tienes recomendaciones apuntadas."; ul.appendChild(e); }
+    show("view");
+  }
+
+  function start() {
+    show("loading");
+    var token = readToken(), saved = getSession();
+    var fromLink = function () {
+      return call({ op: "activate", token: token }).then(function (r) {
+        if (r.error) { clearHash(); show("off"); return; }
+        setSession(r.session); clearHash();
+        return call({ op: "view", session: r.session }).then(function (v) { if (v.error) show("off"); else render(v); });
+      });
+    };
+    var p;
+    if (saved) {
+      // Con sesión abierta basta con volver a entrar: no se gasta el enlace.
+      p = call({ op: "view", session: saved }).then(function (v) {
+        if (!v.error) { if (token) clearHash(); render(v); return; }
+        setSession("");
+        if (token) return fromLink();
+        show("off");
+      });
+    } else if (token) p = fromLink();
+    else { show("none"); return; }
+    p.catch(function () { show("net"); });
+  }
+
+  $("retry").addEventListener("click", start);
+  $("leave").addEventListener("click", function () {
+    var old = getSession();
+    setSession(""); show("closed");
+    if (old) call({ op: "logout", session: old }).catch(function () {});
+  });
+  start();
+})();
+</script>
+</body>
+</html>
